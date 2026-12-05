@@ -152,6 +152,9 @@ colors, merge those settings with this module's handlers and overrides.
 This was built as a WezTerm replacement for
 [Hyper-WindowTint](https://github.com/william-ricchiuti/Hyper-WindowTint).
 
+There is also a Ghostty port:
+[Ghostty-Window-Tint](https://github.com/william-ricchiuti/Ghostty-Window-Tint).
+
 ## License
 
 MIT
