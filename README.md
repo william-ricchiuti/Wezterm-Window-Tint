@@ -9,6 +9,14 @@ active project gets an immediate, subtle visual identity.
 It is a WezTerm Lua plugin. Require it from `wezterm.lua`, configure the
 options you want, and reload.
 
+This is one of three window tint plugins I built for different terminals,
+alongside [Ghostty-Window-Tint](https://github.com/william-ricchiuti/Ghostty-Window-Tint)
+for Ghostty and [Hyper-WindowTint](https://github.com/william-ricchiuti/Hyper-WindowTint)
+for Hyper. The idea is the same each time: project-aware color by git root,
+adapted to what each terminal allows.
+
+Status: small and stable. Last code change June 2026, docs touched December 2026. No CI beyond a syntax check; issues welcome.
+
 ![WezTerm Window Tint showing project-colored terminal tabs and window chrome](docs/screenshot.png)
 
 ## Features
