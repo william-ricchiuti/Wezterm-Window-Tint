@@ -24,7 +24,7 @@ Status: small and stable. Last code change June 2026, docs touched December 2026
 - Project colors based on the active pane's git root.
 - Automatic fallback to cwd for non-git folders.
 - Runtime-scoped colors from a curated 12-color palette.
-- Collision avoidance for the first 12 distinct projects.
+- Collision avoidance for the first 12 distinct projects, picking the unused palette color farthest in hue from colors already in use.
 - Retinting when you switch tabs or panes.
 - Live `cd` retinting when WezTerm receives cwd updates.
 - Subtle frame, tab bar, active tab, and optional status badge tinting.
