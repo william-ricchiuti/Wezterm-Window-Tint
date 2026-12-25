@@ -16,6 +16,7 @@ same colors. None of this was tried in a real WezTerm window yet.
   after three times in a row, so it does not fight another handler forever.
 - Saving `wezterm.lua` no longer starts the colors over. Quitting still does.
 - `/` gets a color. It used to keep the previous project's.
+- Switching workspaces and back shows the right project's tint and badge.
 - Opening the launcher or debug overlay no longer changes the tint and badge.
 - `git init` in a folder you already visited is noticed after a few seconds.
   Folders on a disk that answers too slowly are not checked again.

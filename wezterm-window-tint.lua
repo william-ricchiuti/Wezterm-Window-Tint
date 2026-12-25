@@ -465,6 +465,15 @@ local function with_tint(user, current, written, tint)
   return result
 end
 
+local function in_palette(hex)
+  for _, entry in ipairs(config_opts.palette) do
+    if entry.hex == hex then
+      return true
+    end
+  end
+  return false
+end
+
 local function apply_window_tint(window, pane, color)
   if not window or not color then
     return
@@ -474,14 +483,19 @@ local function apply_window_tint(window, pane, color)
   local signature = color.root .. ':' .. color.hex
   local overrides = window:get_config_overrides() or {}
   local frame_now = overrides.window_frame or {}
-  local tinted = frame_now.border_left_color ~= nil
+  local shown = frame_now.border_left_color
+  local tinted = shown ~= nil
   local state = window_state[id]
   -- The border color is missing when something else, such as a key binding,
   -- cleared the overrides. Then the tint has to be put back. When it is gone
   -- again every time, another handler clears it on every update. Give up then:
   -- each round reloads the config twice.
   local restores = 0
-  if state and state.signature == signature then
+  -- Switching workspaces shows another window, with another id, in the same
+  -- frame. The overrides and badge belong to the frame, so what is there now can
+  -- be the tint of the window that was shown before.
+  local from_other = tinted and shown ~= color.hex and in_palette(shown)
+  if state and state.signature == signature and not from_other then
     if tinted then
       state.restores = 0
       return

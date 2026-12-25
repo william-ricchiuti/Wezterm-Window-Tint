@@ -191,4 +191,31 @@ return function(t)
     equal(badge_for(state, '/C:/Users/will/app'), '~/app')
     equal(badge_for(state, '/D:/work'), 'D:/work')
   end)
+
+  test('switching workspaces and back brings the right tint and badge', function()
+    -- WezTerm reuses the frame: the overrides stay, window_id() changes.
+    -- (wezterm-gui/src/termwindow/mod.rs, SwitchToMuxWindow)
+    local state = mock.load({ home = '/Users/will' }).apply()
+    local id = 0
+    local window = mock.window(0)
+    function window:window_id()
+      return id
+    end
+    state.tick(window, mock.pane('/Users/will/a'))
+    local first = window:tint()
+    id = 1
+    state.tick(window, mock.pane('/Users/will/b'))
+    local second = window:tint()
+    equal(second ~= first, true, 'two colors')
+    for _ = 1, 5 do
+      id = 0
+      state.tick(window, mock.pane('/Users/will/a'))
+      equal(badge(window), '~/a')
+      equal(window:tint(), first)
+      id = 1
+      state.tick(window, mock.pane('/Users/will/b'))
+      equal(badge(window), '~/b')
+      equal(window:tint(), second)
+    end
+  end)
 end
