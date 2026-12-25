@@ -17,6 +17,9 @@ local palette = {
   { name = 'pink', hex = '#f472b6' },
 }
 
+-- How many updates in a row the tint is put back after something removed it.
+local MAX_RESTORES = 3
+
 local config_opts = {
   palette = palette,
   show_badge = true,
@@ -29,6 +32,8 @@ local project_roots = {}
 local used_indices = {}
 local used_index_count = 0
 local window_state = {}
+-- The user's own config table, so their colors can be kept while tinting.
+local user_config = {}
 local handlers_registered = false
 
 local function fnv1a(str)
@@ -258,6 +263,55 @@ local function compact_root(root)
   return root
 end
 
+local function copy(value)
+  if type(value) ~= 'table' then
+    return value
+  end
+  local result = {}
+  for key, item in pairs(value) do
+    result[key] = copy(item)
+  end
+  return result
+end
+
+local function same(a, b)
+  if type(a) ~= 'table' or type(b) ~= 'table' then
+    return a == b
+  end
+  for key, item in pairs(a) do
+    if not same(item, b[key]) then
+      return false
+    end
+  end
+  for key in pairs(b) do
+    if a[key] == nil then
+      return false
+    end
+  end
+  return true
+end
+
+-- WezTerm replaces a whole config key (`colors`, `window_frame`) with the
+-- window's override, so an override has to contain the user's settings too.
+--   user:    what wezterm.lua says
+--   current: what the window's override holds now
+--   written: what this plugin put there last time
+--   tint:    the keys this plugin sets
+-- A key in `current` that differs from `written` was set by someone else, such
+-- as a key binding, and is kept.
+local function with_tint(user, current, written, tint)
+  local result = copy(user or {})
+  for key, value in pairs(current or {}) do
+    if not same(value, written[key]) then
+      result[key] = copy(value)
+    end
+  end
+  for key, value in pairs(tint) do
+    result[key] = copy(value)
+  end
+  return result
+end
+
 local function apply_window_tint(window, pane, color)
   if not window or not color then
     return
@@ -265,13 +319,27 @@ local function apply_window_tint(window, pane, color)
 
   local id = tostring(window:window_id())
   local signature = color.root .. ':' .. color.hex
-  if window_state[id] == signature then
-    return
-  end
-  window_state[id] = signature
-
   local overrides = window:get_config_overrides() or {}
-  local frame = merge_table(overrides.window_frame, {
+  local frame_now = overrides.window_frame or {}
+  local tinted = frame_now.border_left_color ~= nil
+  local state = window_state[id]
+  -- The border color is missing when something else, such as a key binding,
+  -- cleared the overrides. Then the tint has to be put back. When it is gone
+  -- again every time, another handler clears it on every update. Give up then:
+  -- each round reloads the config twice.
+  local restores = 0
+  if state and state.signature == signature then
+    if tinted then
+      state.restores = 0
+      return
+    end
+    if state.restores >= MAX_RESTORES then
+      return
+    end
+    restores = state.restores + 1
+  end
+
+  local frame_tint = {
     active_titlebar_bg = color.hex,
     inactive_titlebar_bg = '#161616',
     active_titlebar_fg = '#111111',
@@ -284,34 +352,58 @@ local function apply_window_tint(window, pane, color)
     border_right_width = '0.12cell',
     border_bottom_height = '0.12cell',
     border_top_height = '0.12cell',
-  })
+  }
+  local tab_bar_tint = {
+    background = '#111111',
+    active_tab = {
+      bg_color = color.hex,
+      fg_color = '#111111',
+      intensity = 'Bold',
+    },
+    inactive_tab = {
+      bg_color = '#1c1c1c',
+      fg_color = '#c6c6c6',
+    },
+    inactive_tab_hover = {
+      bg_color = '#262626',
+      fg_color = color.hex,
+    },
+    new_tab = {
+      bg_color = '#111111',
+      fg_color = color.hex,
+    },
+  }
 
-  local colors = merge_table(overrides.colors, {
-    tab_bar = merge_table(overrides.colors and overrides.colors.tab_bar, {
-      background = '#111111',
-      active_tab = {
-        bg_color = color.hex,
-        fg_color = '#111111',
-        intensity = 'Bold',
-      },
-      inactive_tab = {
-        bg_color = '#1c1c1c',
-        fg_color = '#c6c6c6',
-      },
-      inactive_tab_hover = {
-        bg_color = '#262626',
-        fg_color = color.hex,
-      },
-      new_tab = {
-        bg_color = '#111111',
-        fg_color = color.hex,
-      },
-    }),
-  })
+  local user_colors = user_config.colors or {}
+  local user_frame = user_config.window_frame or {}
+  local colors_now = overrides.colors or {}
+  local tab_bar_now = colors_now.tab_bar or {}
+  local written = state and state.written
+  if not written then
+    written = { colors = {}, tab_bar = {}, window_frame = {} }
+    if tinted then
+      -- This window was tinted before the config was reloaded. What it holds is
+      -- a copy of the old settings, so start again from the new ones.
+      colors_now, tab_bar_now, frame_now = {}, {}, {}
+    end
+  end
 
-  overrides.window_frame = frame
-  overrides.colors = colors
+  overrides.colors = with_tint(user_colors, colors_now, written.colors, {
+    tab_bar = with_tint(user_colors.tab_bar, tab_bar_now, written.tab_bar, tab_bar_tint),
+  })
+  overrides.window_frame = with_tint(user_frame, frame_now, written.window_frame, frame_tint)
   window:set_config_overrides(overrides)
+
+  window_state[id] = {
+    signature = signature,
+    restores = restores,
+    -- Without the keys other people set, or they would be dropped next time.
+    written = {
+      colors = with_tint(user_colors, nil, nil, {}),
+      tab_bar = with_tint(user_colors.tab_bar, nil, nil, tab_bar_tint),
+      window_frame = with_tint(user_frame, nil, nil, frame_tint),
+    },
+  }
 
   if config_opts.show_badge then
     window:set_left_status(wezterm.format({
@@ -335,6 +427,7 @@ local function tab_title(tab)
 end
 
 function M.apply_to_config(config, opts)
+  user_config = config
   config_opts = merge_table(config_opts, opts or {})
   if type(config_opts.palette) ~= 'table' or #config_opts.palette == 0 then
     config_opts.palette = palette
