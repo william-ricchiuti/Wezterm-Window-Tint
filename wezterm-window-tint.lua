@@ -27,7 +27,6 @@ local MAX_RESTORES = 3
 local config_opts = {
   palette = palette,
   show_badge = true,
-  retint_interval_seconds = 1,
   set_retro_tab_bar = true,
 }
 
@@ -485,17 +484,81 @@ local function tab_title(tab)
   return (tab.active_pane and tab.active_pane.title) or 'wezterm'
 end
 
+local function warn(text)
+  wezterm.log_warn('wezterm-window-tint: ' .. text)
+end
+
+-- WezTerm reads #f00 as #f00000 and refuses #rrggbbaa. Turn both, and hex without
+-- the #, into #rrggbb, as the Hyper and Ghostty plugins do. The last two of eight
+-- digits are transparency, which is dropped.
+local function six_digits(hex)
+  local digits = hex:match('^#?(%x+)$') or ''
+  if #digits == 3 then
+    return '#' .. digits:gsub('%x', '%0%0')
+  elseif #digits == 6 or #digits == 8 then
+    return '#' .. digits:sub(1, 6)
+  end
+  return hex
+end
+
+-- Drops palette entries WezTerm could not draw. Named colors are fine.
+local function usable_palette(wanted)
+  if type(wanted) ~= 'table' then
+    warn('palette must be a list of { name, hex }, using the default palette')
+    return palette
+  end
+  if wanted == palette then
+    return palette
+  end
+  local colors = {}
+  for i, entry in ipairs(wanted) do
+    local hex = type(entry) == 'table' and entry.hex
+    hex = type(hex) == 'string' and six_digits(hex)
+    if hex and pcall(wezterm.color.parse, hex) then
+      colors[#colors + 1] = {
+        name = type(entry.name) == 'string' and entry.name ~= '' and entry.name or hex,
+        hex = hex,
+      }
+    else
+      warn(('palette entry %d has no usable hex color, skipped'):format(i))
+    end
+  end
+  if #colors == 0 then
+    warn('no usable palette entries, using the default palette')
+    return palette
+  end
+  return colors
+end
+
+-- WezTerm wants a whole number of milliseconds and refuses the entire config
+-- otherwise. Below a tenth of a second it would be busy doing nothing else.
+local function interval_ms(seconds)
+  local number = tonumber(seconds)
+  if not number or number ~= number then
+    warn('retint_interval_seconds must be a number, using 1')
+    number = 1
+  end
+  number = math.max(0.1, math.min(number, 86400))
+  return math.floor(number * 1000)
+end
+
 function M.apply_to_config(config, opts)
   user_config = config
-  config_opts = merge_table(config_opts, opts or {})
-  if type(config_opts.palette) ~= 'table' or #config_opts.palette == 0 then
-    config_opts.palette = palette
+  if opts ~= nil and type(opts) ~= 'table' then
+    warn('options must be a table, using the defaults')
+    opts = nil
   end
+  config_opts = merge_table(config_opts, opts)
+  config_opts.palette = usable_palette(config_opts.palette)
 
   if config_opts.set_retro_tab_bar then
     config.use_fancy_tab_bar = false
   end
-  config.status_update_interval = config_opts.retint_interval_seconds * 1000
+  if config_opts.retint_interval_seconds ~= nil then
+    config.status_update_interval = interval_ms(config_opts.retint_interval_seconds)
+  elseif config.status_update_interval == nil then
+    config.status_update_interval = 1000
+  end
 
   if handlers_registered then
     return

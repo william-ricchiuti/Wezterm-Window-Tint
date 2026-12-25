@@ -121,7 +121,10 @@ function mock.load(opts)
     color = {
       parse = function(text)
         assert(type(text) == 'string', 'expected a string')
-        if text == 'red' or text:match('^#%x%x%x$') or text:match('^#%x%x%x%x%x%x$') then
+        -- Hex without # is fine, and may have transparency. (color-types)
+        local digits = #(text:match('^%x+$') or '')
+        if text == 'red' or text:match('^#%x%x%x$') or text:match('^#%x%x%x%x%x%x$')
+          or digits == 3 or digits == 6 or digits == 8 then
           return { text }
         end
         error('unknown color ' .. text)
