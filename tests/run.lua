@@ -50,6 +50,7 @@ local files = {
   'test_projects',
   'test_options',
   'test_reload',
+  'test_tabs',
 }
 for _, name in ipairs(files) do
   require(name)(t)

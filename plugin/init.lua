@@ -27,6 +27,7 @@ local MAX_RESTORES = 3
 local config_opts = {
   palette = palette,
   show_badge = true,
+  show_tab_index = false,
   set_retro_tab_bar = true,
 }
 
@@ -541,12 +542,16 @@ local function apply_window_tint(window, pane, color)
   end
 end
 
-local function tab_title(tab)
+local function tab_title(tab, config)
   local title = tab.tab_title
-  if title and #title > 0 then
-    return title
+  if not title or #title == 0 then
+    title = (tab.active_pane and tab.active_pane.title) or 'wezterm'
   end
-  return (tab.active_pane and tab.active_pane.title) or 'wezterm'
+  if config_opts.show_tab_index and tab.tab_index then
+    local first = config and config.tab_and_split_indices_are_zero_based and 0 or 1
+    title = (tab.tab_index + first) .. ': ' .. title
+  end
+  return title
 end
 
 local function warn(text)
@@ -646,7 +651,7 @@ function M.apply_to_config(config, opts)
       local root = project_root_for_url(pane_info.current_working_dir)
       color = assign_color(root)
     end
-    local title = wezterm.truncate_right(tab_title(tab), math.max(1, max_width - 3))
+    local title = wezterm.truncate_right(tab_title(tab, config_), math.max(1, max_width - 3))
 
     if tab.is_active and color then
       return {
