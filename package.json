@@ -32,7 +32,8 @@
     "wezterm-window-tint.lua"
   ],
   "scripts": {
-    "test": "node --check bin/wezterm-window-tint.js",
+    "test": "node --test tests/lua.test.js tests/installer.test.js",
+    "test:lua": "lua5.4 tests/run.lua",
     "pack:dry": "npm pack --dry-run"
   },
   "publishConfig": {
