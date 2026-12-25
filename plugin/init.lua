@@ -17,6 +17,10 @@ local palette = {
   { name = 'pink', hex = '#f472b6' },
 }
 
+-- How long "there is no git repo here" is believed, so that `git init` shows
+-- up soon without searching the disk on every update.
+local NO_REPO_RECHECK_SECONDS = 5
+
 -- How many updates in a row the tint is put back after something removed it.
 local MAX_RESTORES = 3
 
@@ -95,75 +99,131 @@ local function ensure_palette_hues()
   palette_hues_for = colors
 end
 
-local function exists(path)
-  if not path or path == '' then
-    return false
+local is_windows = tostring(wezterm.target_triple):find('windows') ~= nil
+
+local function trim_slashes(path)
+  return (path:gsub('/+$', ''))
+end
+
+local function home_dir()
+  local home = os.getenv('HOME') or wezterm.home_dir or ''
+  if is_windows then
+    home = home:gsub('\\', '/')
   end
-  local ok = os.rename(path, path)
-  return ok == true
+  return trim_slashes(home)
+end
+
+-- Opening for reading works on files and folders on macOS and Linux and never
+-- touches the disk. Windows cannot open a folder, so look for a file inside.
+-- Error 1 means "it is there, but you may not read it". Error 13 can mean that
+-- too, or that `dir` itself is closed to you. Then any name in it gives 13.
+local function is_repo(dir)
+  local path = trim_slashes(dir) .. '/.git'
+  local file, _, code = io.open(path, 'r')
+  if code == 13 then
+    local other, _, other_code = io.open(path .. '-is-this-folder-open', 'r')
+    if other then
+      other:close()
+    end
+    return other_code ~= 13
+  end
+  if not file and code ~= 1 then
+    file, _, code = io.open(path .. '/HEAD', 'r')
+  end
+  if file then
+    file:close()
+  end
+  return file ~= nil or code == 1 or code == 13
 end
 
 local function dirname(path)
-  if not path or path == '' or path == '/' then
+  local parent = path:match('^(.*)/[^/]+$')
+  if not parent then
     return nil
   end
-  local trimmed = path:gsub('/+$', '')
-  local parent = trimmed:match('^(.*)/[^/]+$')
-  if parent == '' then
-    return '/'
-  end
-  return parent
+  parent = trim_slashes(parent)
+  return parent == '' and '/' or parent
 end
 
-local function cwd_from_uri(uri)
-  if not uri then
-    return nil
+-- "This computer" in the forms shells report it: empty, localhost, or the
+-- machine name with or without its domain (my-mac, my-mac.local, my-mac.lan).
+local function is_local_host(host)
+  if type(host) ~= 'string' or host == '' then
+    return true
   end
-
-  if type(uri) == 'userdata' or type(uri) == 'table' then
-    local ok, path = pcall(function()
-      return uri.file_path
-    end)
-    if ok and type(path) == 'string' and path ~= '' then
-      return path
-    end
+  host = host:lower()
+  if host == 'localhost' or host == '127.0.0.1' or host == '[::1]' then
+    return true
   end
-
-  local value = tostring(uri)
-  local path = value:match('^file://[^/]*(/.*)$')
-  if path then
-    local ok, parsed = pcall(wezterm.url.parse, value)
-    if ok and parsed and parsed.file_path then
-      return parsed.file_path
-    end
+  local ok, own = pcall(wezterm.hostname)
+  if not ok or type(own) ~= 'string' or own == '' then
+    return true
   end
-  return value ~= '' and value or nil
+  own = own:lower()
+  if host:match('^[%d.]+$') then
+    return host == own
+  end
+  return host:match('^[^.]*') == own:match('^[^.]*')
 end
 
-local function project_root_for_cwd(cwd)
-  if not cwd or cwd == '' then
+-- Returns the folder, and the host name if the folder is on another computer.
+local function folder_from_url(url)
+  if not url then
     return nil
   end
-  if project_roots[cwd] then
-    return project_roots[cwd]
+  local ok, path, host = pcall(function()
+    return url.file_path, url.host
+  end)
+  if not ok or type(path) ~= 'string' or path == '' then
+    return nil
+  end
+  if is_windows then
+    -- /C:/Users/will
+    path = path:gsub('^/(%a:)', '%1')
+  end
+  if is_local_host(host) then
+    return path
+  end
+  return path, host
+end
+
+local function project_root_for_url(url)
+  local cwd, remote_host = folder_from_url(url)
+  if not cwd then
+    return nil
+  end
+  local dir = trim_slashes(cwd)
+  if dir == '' then
+    dir = '/'
+  end
+  if remote_host then
+    -- The folder is not on this disk, so there is no looking for .git.
+    return remote_host .. ':' .. dir
   end
 
-  local dir = cwd:gsub('/+$', '')
-  local home = os.getenv('HOME')
-  local stop = (home and home ~= '' and home:gsub('/+$', '')) or nil
-  local root = dir
-  while dir do
-    if exists(dir .. '/.git') then
-      root = dir
-      break
+  local known = project_roots[dir]
+  if known then
+    local age = os.time() - known.checked_at
+    if known.is_repo or (age >= 0 and age < NO_REPO_RECHECK_SECONDS) then
+      return known.root
     end
-    if stop and dir == stop then
-      break
-    end
-    dir = dirname(dir)
   end
 
-  project_roots[cwd] = root
+  local stop = home_dir()
+  local root, found = dir, false
+  local candidate = dir
+  while candidate do
+    if is_repo(candidate) then
+      root, found = candidate, true
+      break
+    end
+    if candidate == stop or candidate == '/' then
+      break
+    end
+    candidate = dirname(candidate)
+  end
+
+  project_roots[dir] = { root = root, is_repo = found, checked_at = os.time() }
   return root
 end
 
@@ -236,8 +296,7 @@ local function color_for_pane(pane)
     return nil
   end
 
-  local cwd = cwd_from_uri(pane:get_current_working_dir())
-  local root = project_root_for_cwd(cwd)
+  local root = project_root_for_url(pane:get_current_working_dir())
   if not root then
     return assign_color('pane:' .. tostring(pane:pane_id()), true)
   end
@@ -256,8 +315,8 @@ local function merge_table(base, patch)
 end
 
 local function compact_root(root)
-  local home = os.getenv('HOME')
-  if home and home ~= '' and root:sub(1, #home) == home then
+  local home = home_dir()
+  if home ~= '' and (root == home or root:sub(1, #home + 1) == home .. '/') then
     return '~' .. root:sub(#home + 1)
   end
   return root
@@ -444,6 +503,11 @@ function M.apply_to_config(config, opts)
   handlers_registered = true
 
   wezterm.on('update-status', function(window, pane)
+    -- The launcher, the debug overlay and similar belong to no tab. They are
+    -- not a project, so leave the window as it is while one is open.
+    if pane and not pane:tab() then
+      return
+    end
     apply_window_tint(window, pane, color_for_pane(pane))
   end)
 
@@ -451,7 +515,7 @@ function M.apply_to_config(config, opts)
     local pane_info = tab.active_pane
     local color = nil
     if pane_info and pane_info.current_working_dir then
-      local root = project_root_for_cwd(cwd_from_uri(pane_info.current_working_dir))
+      local root = project_root_for_url(pane_info.current_working_dir)
       color = assign_color(root)
     end
     local title = wezterm.truncate_right(tab_title(tab), math.max(1, max_width - 3))

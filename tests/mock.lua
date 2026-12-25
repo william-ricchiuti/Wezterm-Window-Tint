@@ -102,7 +102,8 @@ function mock.url(text)
 end
 
 -- Loads the plugin the way a config load does: a fresh Lua state every time.
--- `opts`: home, env, global, hostname, target_triple, clock (a function).
+-- `opts`: home, env, global, hostname, target_triple, clock (a function), and
+-- open, which stands in for io.open.
 function mock.load(opts)
   opts = opts or {}
   local handlers = {}
@@ -157,6 +158,7 @@ function mock.load(opts)
       end,
       time = opts.clock,
     }, { __index = os }),
+    io = setmetatable({ open = opts.open }, { __index = io }),
     require = function(name)
       assert(name == 'wezterm')
       return wezterm

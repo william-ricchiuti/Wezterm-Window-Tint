@@ -1,0 +1,138 @@
+-- Which folder counts as the project, and what the badge calls it.
+return function(t)
+  local mock, test, equal = t.mock, t.test, t.equal
+
+  local function badge(window)
+    return (window.status:gsub('^%s*%S+%s+', ''):gsub('%s+$', ''))
+  end
+
+  local last_window = 100
+  local function badge_for(state, where, opts)
+    last_window = last_window + 1
+    local window = mock.window(last_window)
+    state.tick(window, mock.pane(where, opts))
+    return badge(window)
+  end
+
+  test('/ gets a color of its own', function()
+    local state = mock.load({ home = '/Users/will' }).apply()
+    local window = mock.window(0)
+    state.tick(window, mock.pane('/Users/will/a'))
+    local before = window:tint()
+    state.tick(window, mock.pane('/'))
+    equal(badge(window), '/')
+    equal(window:tint() ~= before, true, 'a different color')
+  end)
+
+  test('opening an overlay leaves the window as it is', function()
+    local state = mock.load({ home = '/Users/will' }).apply()
+    local window = mock.window(0)
+    state.tick(window, mock.pane('/Users/will/a'))
+    local status, reloads = window.status, window.reloads
+    state.tick(window, mock.pane(nil, { id = 57, overlay = true }))
+    equal(window.status, status)
+    equal(window.reloads, reloads)
+  end)
+
+  test('a real pane without a known folder still gets its own color', function()
+    local state = mock.load({ home = '/Users/will' }).apply()
+    local window = mock.window(0)
+    state.tick(window, mock.pane('/Users/will/a'))
+    state.tick(window, mock.pane(nil, { id = 57 }))
+    equal(badge(window), 'pane:57')
+  end)
+
+  test('only the home folder itself is shortened to ~', function()
+    local state = mock.load({ home = '/Users/will' }).apply()
+    equal(badge_for(state, '/Users/will'), '~')
+    equal(badge_for(state, '/Users/will/app'), '~/app')
+    equal(badge_for(state, '/Users/willy/app'), '/Users/willy/app')
+    equal(badge_for(mock.load({ home = '/Users/will/' }).apply(), '/Users/will/app'), '~/app')
+  end)
+
+  test('git init is noticed a few seconds later', function()
+    local root = t.folders({ 'new/src' })
+    local now = 1000
+    local state = mock.load({ home = root, clock = function() return now end }).apply()
+    equal(badge_for(state, root .. '/new/src'), '~/new/src')
+    t.mkdir(root .. '/new/.git')
+    now = now + 5
+    equal(badge_for(state, root .. '/new/src'), '~/new')
+  end)
+
+  test('the disk is not searched again on every update', function()
+    local root = t.folders({ 'new/src' })
+    local state = mock.load({ home = root, clock = function() return 1000 end }).apply()
+    badge_for(state, root .. '/new/src')
+    t.mkdir(root .. '/new/.git')
+    equal(badge_for(state, root .. '/new/src'), '~/new/src')
+  end)
+
+  test('a git repo above the home folder is not used, home itself is', function()
+    local root = t.folders({ '.git', 'home/notes' })
+    local state = mock.load({ home = root .. '/home' }).apply()
+    equal(badge_for(state, root .. '/home/notes'), '~/notes')
+    t.mkdir(root .. '/home/.git')
+    state = mock.load({ home = root .. '/home' }).apply()
+    equal(badge_for(state, root .. '/home/notes'), '~')
+  end)
+
+  test('a folder you may not enter belongs to the repo around it', function()
+    -- Folders of other users, for example of a database. Root may enter them
+    -- all, so the error is made here instead of on the disk.
+    local root = t.folders({ 'app/.git', 'app/data/x' })
+    local function open(path, mode)
+      if path:find('/app/data/', 1, true) then
+        return nil, path .. ': Permission denied', 13
+      end
+      return io.open(path, mode)
+    end
+    local state = mock.load({ home = root, open = open }).apply()
+    equal(badge_for(state, root .. '/app/data'), '~/app')
+    equal(badge_for(state, root .. '/app/data/x'), '~/app')
+  end)
+
+  test('a .git you may not read still makes a repo', function()
+    local root = t.folders({ 'app/src' })
+    local function open(path, mode)
+      if path == root .. '/app/.git' or path:find('/app/.git/', 1, true) then
+        return nil, path .. ': Permission denied', 13
+      end
+      return io.open(path, mode)
+    end
+    local state = mock.load({ home = root, open = open }).apply()
+    equal(badge_for(state, root .. '/app/src'), '~/app')
+  end)
+
+  test('a folder on another computer is not looked up on this one', function()
+    local root = t.folders({ 'app/.git', 'app/src' })
+    local state = mock.load({ home = root }).apply()
+    equal(badge_for(state, 'file://prod.example' .. root .. '/app/src'),
+      'prod.example:' .. root .. '/app/src')
+    equal(badge_for(state, 'file://prod.example/'), 'prod.example:/')
+    equal(badge_for(state, 'file://10.0.0.5/srv'), '10.0.0.5:/srv')
+  end)
+
+  test('every way of naming this computer is local', function()
+    local root = t.folders({ 'app/.git', 'app/src' })
+    for own, names in pairs({
+      ['my-mac.local'] = { '', 'localhost', '127.0.0.1', 'my-mac.local', 'my-mac', 'My-Mac.lan' },
+      ['my-mac'] = { 'my-mac.local' },
+      [''] = { 'whatever' },
+    }) do
+      for _, name in ipairs(names) do
+        local state = mock.load({ home = root, hostname = own }).apply()
+        equal(badge_for(state, 'file://' .. name .. root .. '/app/src'), '~/app', name)
+      end
+    end
+  end)
+
+  test('Windows drive paths (model only, never run on Windows)', function()
+    local state = mock.load({
+      home_dir = 'C:\\Users\\will',
+      target_triple = 'x86_64-pc-windows-msvc',
+    }).apply()
+    equal(badge_for(state, '/C:/Users/will/app'), '~/app')
+    equal(badge_for(state, '/D:/work'), 'D:/work')
+  end)
+end
