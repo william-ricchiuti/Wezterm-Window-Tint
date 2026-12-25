@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            lua: lua5.4
+            luac: luac5.4
+          - os: macos-latest
+            lua: lua
+            luac: luac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      LUA: ${{ matrix.lua }}
+      # Fail, rather than skip, when Lua is missing.
+      REQUIRE_LUA: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install Lua 5.4 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4
+
+      # Homebrew keeps versioned formulas off the PATH.
+      - name: Install Lua 5.4 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install lua@5.4
+          echo "$(brew --prefix lua@5.4)/bin" >> "$GITHUB_PATH"
+
+      - name: Check Lua syntax
+        run: ${{ matrix.luac }} -p plugin/init.lua wezterm-window-tint.lua examples/*.lua tests/*.lua
+
+      - name: Run tests
+        run: npm test
