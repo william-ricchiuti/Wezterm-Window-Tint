@@ -18,6 +18,7 @@ same colors. None of this was tried in a real WezTerm window yet.
 - `/` gets a color. It used to keep the previous project's.
 - Opening the launcher or debug overlay no longer changes the tint and badge.
 - `git init` in a folder you already visited is noticed after a few seconds.
+  Folders on a disk that answers too slowly are not checked again.
 - With OSC 7 over SSH, remote folders are no longer looked up on the local disk.
   They show as `host:/path`. Your own folders stay local when macOS renames the
   computer on another network.

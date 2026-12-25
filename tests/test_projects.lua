@@ -68,6 +68,27 @@ return function(t)
     equal(badge_for(state, root .. '/new/src'), '~/new/src')
   end)
 
+  test('a disk that does not answer is not asked again and again', function()
+    -- For example a network folder after the laptop left that network. Every
+    -- read freezes all of WezTerm until it times out.
+    local now, reads = 1000, 0
+    local function open(path)
+      if path:find('/Volumes/nas', 1, true) == 1 then
+        now, reads = now + 30, reads + 1
+      end
+      return nil, path .. ': No such file or directory', 2
+    end
+    local clock = function() return now end
+    local state = mock.load({ home = '/Users/will', open = open, clock = clock }).apply()
+    badge_for(state, '/Volumes/nas/docs')
+    local first = reads
+    for _ = 1, 20 do
+      now = now + 10
+      badge_for(state, '/Volumes/nas/docs')
+    end
+    equal(reads, first)
+  end)
+
   test('a git repo above the home folder is not used, home itself is', function()
     local root = t.folders({ '.git', 'home/notes' })
     local state = mock.load({ home = root .. '/home' }).apply()

@@ -233,12 +233,13 @@ local function project_root_for_url(url)
   local known = project_roots[dir]
   if known then
     local age = os.time() - known.checked_at
-    if known.is_repo or (age >= 0 and age < NO_REPO_RECHECK_SECONDS) then
+    if known.is_repo or (age >= 0 and age < known.recheck_after) then
       return known.root
     end
   end
 
   local stop = home_dir()
+  local started = os.time()
   local root, found = dir, false
   local candidate = dir
   while candidate do
@@ -252,7 +253,15 @@ local function project_root_for_url(url)
     candidate = dirname(candidate)
   end
 
-  project_roots[dir] = { root = root, is_repo = found, checked_at = os.time() }
+  -- A disk that does not answer, such as a network folder after leaving that
+  -- network, freezes every WezTerm window while it is read. Don't look again.
+  local now = os.time()
+  project_roots[dir] = {
+    root = root,
+    is_repo = found,
+    checked_at = now,
+    recheck_after = now - started >= 2 and math.huge or NO_REPO_RECHECK_SECONDS,
+  }
   return root
 end
 
