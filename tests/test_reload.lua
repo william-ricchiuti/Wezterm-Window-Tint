@@ -52,6 +52,7 @@ return function(t)
     local global = mock.new_global()
     mock.load({ home = home, global = global }).apply()
     equal(global.wezterm_window_tint, nil)
+    equal(global.wezterm_window_tint_hosts, nil)
   end)
 
   test('a folder name that is not UTF-8 does not stop the others being kept', function()

@@ -145,25 +145,54 @@ local function dirname(path)
   return parent == '' and '/' or parent
 end
 
--- "This computer" in the forms shells report it: empty, localhost, or the
--- machine name with or without its domain (my-mac, my-mac.local, my-mac.lan).
+-- my-mac, my-mac.local and my-mac.lan are one computer. An IP address counts whole.
+local function short_host(host)
+  host = host:lower()
+  return host:match('^[%d.]+$') or host:match('^[^.]*')
+end
+
+-- macOS can rename the computer when it joins another network, while shells that
+-- are already open keep reporting the old name. So every name seen since WezTerm
+-- started counts as this computer. It is checked when the config is loaded, which
+-- is before the first shell starts, and on every update.
+local own_hosts = {}
+local own_hosts_saved = false
+
+local function see_own_host()
+  local ok, own = pcall(wezterm.hostname)
+  if ok and type(own) == 'string' and own ~= '' and not own_hosts[short_host(own)] then
+    own_hosts[short_host(own)] = true
+    own_hosts_saved = false
+  end
+end
+
+-- Keeps the names through a config reload. Not called while the config is being
+-- loaded, because WezTerm loads it again for every tint.
+local function remember_own_hosts()
+  see_own_host()
+  if own_hosts_saved then
+    return
+  end
+  own_hosts_saved = true
+  pcall(function()
+    for name in pairs(wezterm.GLOBAL.wezterm_window_tint_hosts or {}) do
+      own_hosts[name] = true
+    end
+    wezterm.GLOBAL.wezterm_window_tint_hosts = own_hosts
+  end)
+end
+
 local function is_local_host(host)
   if type(host) ~= 'string' or host == '' then
     return true
   end
-  host = host:lower()
-  if host == 'localhost' or host == '127.0.0.1' or host == '[::1]' then
+  local short = short_host(host)
+  if short == 'localhost' or short == '127.0.0.1' or short == '[::1]' then
     return true
   end
-  local ok, own = pcall(wezterm.hostname)
-  if not ok or type(own) ~= 'string' or own == '' then
-    return true
-  end
-  own = own:lower()
-  if host:match('^[%d.]+$') then
-    return host == own
-  end
-  return host:match('^[^.]*') == own:match('^[^.]*')
+  remember_own_hosts()
+  -- Without a name of its own to compare with, treat everything as local.
+  return next(own_hosts) == nil or own_hosts[short] == true
 end
 
 -- Returns the folder, and the host name if the folder is on another computer.
@@ -614,6 +643,7 @@ end
 
 function M.apply_to_config(config, opts)
   user_config = config
+  see_own_host()
   if opts ~= nil and type(opts) ~= 'table' then
     warn('options must be a table, using the defaults')
     opts = nil
@@ -636,6 +666,7 @@ function M.apply_to_config(config, opts)
   handlers_registered = true
 
   wezterm.on('update-status', function(window, pane)
+    remember_own_hosts()
     -- The launcher, the debug overlay and similar belong to no tab. They are
     -- not a project, so leave the window as it is while one is open.
     if pane and not pane:tab() then

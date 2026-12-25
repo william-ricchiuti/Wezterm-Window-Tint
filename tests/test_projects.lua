@@ -116,8 +116,10 @@ return function(t)
   test('every way of naming this computer is local', function()
     local root = t.folders({ 'app/.git', 'app/src' })
     for own, names in pairs({
-      ['my-mac.local'] = { '', 'localhost', '127.0.0.1', 'my-mac.local', 'my-mac', 'My-Mac.lan' },
+      ['my-mac.local'] = { '', 'localhost', '127.0.0.1', '[::1]', 'localhost.localdomain',
+        'my-mac.local', 'my-mac', 'My-Mac.lan' },
       ['my-mac'] = { 'my-mac.local' },
+      ['192.168.1.9'] = { '192.168.1.9' },
       [''] = { 'whatever' },
     }) do
       for _, name in ipairs(names) do
@@ -125,6 +127,39 @@ return function(t)
         equal(badge_for(state, 'file://' .. name .. root .. '/app/src'), '~/app', name)
       end
     end
+  end)
+
+  test('a shell opened before the computer was renamed stays local', function()
+    -- macOS takes a name from the network, and the shell keeps the one it had.
+    local root = t.folders({ 'app/.git', 'app/src' })
+    local opts = { home = root, hostname = 'my-mac.local', global = mock.new_global() }
+    local state = mock.load(opts).apply()
+    local window = mock.window(0)
+    local function show(name)
+      state.tick(window, mock.pane('file://' .. name .. root .. '/app/src'))
+      return badge(window)
+    end
+    -- Renamed before the first update. A shell that started in between knows
+    -- only the name from when the config was loaded.
+    opts.hostname = 'dhcp-77.example.net'
+    equal(show('my-mac.local'), '~/app')
+    local reloads = window.reloads
+    opts.hostname = 'my-mac-2.local'
+    for _, name in ipairs({ 'my-mac.local', 'dhcp-77.example.net', 'my-mac-2.local' }) do
+      equal(show(name), '~/app', name)
+    end
+    equal(window.reloads, reloads, 'no new tint')
+    -- And after a config reload, when only the newest name is left to ask for.
+    state = mock.load(opts).apply()
+    for _, name in ipairs({ 'my-mac.local', 'dhcp-77.example.net', 'my-mac-2.local' }) do
+      equal(show(name), '~/app', name)
+    end
+    equal(show('prod.example.net'), 'prod.example.net:' .. root .. '/app/src')
+  end)
+
+  test('another address in the same network is another computer', function()
+    local state = mock.load({ home = '/Users/will', hostname = '192.168.1.9' }).apply()
+    equal(badge_for(state, 'file://192.168.1.5/srv'), '192.168.1.5:/srv')
   end)
 
   test('Windows drive paths (model only, never run on Windows)', function()
