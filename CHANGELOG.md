@@ -12,7 +12,7 @@ same colors. None of this was tried in a real WezTerm window yet.
 
 - Your own `config.colors` and `config.window_frame` settings are kept. They
   went back to WezTerm's defaults about a second after a window opened.
-- The tint comes back after a key binding clears the window's overrides. It stops
+- The tint comes back after a key binding clears the window's overrides or colors. It stops
   after three times in a row, so it does not fight another handler forever.
 - Saving `wezterm.lua` no longer starts the colors over. Quitting still does.
 - `/` gets a color. It used to keep the previous project's.

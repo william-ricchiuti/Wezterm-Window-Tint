@@ -412,6 +412,10 @@ local function merge_table(base, patch)
 end
 
 local function compact_root(root)
+  -- wezterm.format refuses text that is not valid UTF-8.
+  if not utf8.len(root) then
+    root = root:gsub('[\x80-\xff]', '?')
+  end
   local home = home_dir()
   if home ~= '' and (root == home or root:sub(1, #home + 1) == home .. '/') then
     return '~' .. root:sub(#home + 1)
@@ -509,7 +513,8 @@ local function apply_window_tint(window, pane, color)
   local from_other = (tinted and shown ~= color.hex and in_palette(shown))
     or (state ~= nil and state.switches ~= workspace_switches)
   if state and state.signature == signature and not from_other then
-    if tinted then
+    -- A key binding can also clear only `colors`, which leaves the border.
+    if tinted and overrides.colors and overrides.colors.tab_bar then
       state.restores = 0
       return
     end

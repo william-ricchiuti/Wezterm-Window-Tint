@@ -50,6 +50,11 @@ return function(t)
     equal(badge_for(mock.load({ home = '/Users/will/' }).apply(), '/Users/will/app'), '~/app')
   end)
 
+  test('a folder name that is not UTF-8 still gets a badge', function()
+    local state = mock.load({ home = '/Users/will' }).apply()
+    equal(badge_for(state, '/Users/will/caf%E9'), '~/caf?')
+  end)
+
   test('git init is noticed a few seconds later', function()
     local root = t.folders({ 'new/src' })
     local now = 1000

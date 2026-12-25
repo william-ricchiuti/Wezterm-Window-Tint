@@ -184,6 +184,8 @@ window_tint.apply_to_config(config, {
   config. Closing a tab does not free its color.
 - Folders outside a repo use up colors too.
 - `git init` in a folder you already visited is noticed after a few seconds.
+  If that folder was already inside another repo, such as a home folder kept in
+  git, reload the config.
 
 ## Known limitations
 

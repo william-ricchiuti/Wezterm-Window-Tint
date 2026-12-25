@@ -152,6 +152,7 @@ function mock.load(opts)
     format = function(items)
       local text = ''
       for _, item in ipairs(items) do
+        assert(utf8.len(item.Text or ''), 'invalid utf-8')
         text = text .. (item.Text or '')
       end
       return text
