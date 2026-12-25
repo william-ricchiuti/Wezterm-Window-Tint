@@ -15,7 +15,8 @@
 --   20240203, or tab_max_width again on newer builds. (wezterm-gui/src/tabbar.rs)
 -- * wezterm.GLOBAL holds only strings, numbers, booleans and tables, refuses
 --   text that is not UTF-8, wants text keys, and survives a config reload.
---   (lua-api-crates/share-data)
+--   Indexing it gives plain values, but the values from pairs() are userdata
+--   that equal no string or number. (lua-api-crates/share-data)
 -- * status_update_interval must be a whole number, not 500.0. (wezterm-dynamic)
 --
 -- It is a model, not WezTerm: nothing here draws a window.
@@ -81,7 +82,15 @@ shared.__newindex = function(self, key, value)
   rawget(self, 'shared_items')[key] = to_shared(value)
 end
 shared.__pairs = function(self)
-  return pairs(rawget(self, 'shared_items'))
+  local items = rawget(self, 'shared_items')
+  return function(_, previous)
+    local key, value = next(items, previous)
+    if key ~= nil and getmetatable(value) ~= shared then
+      local plain = value
+      value = setmetatable({}, { __tostring = function() return tostring(plain) end })
+    end
+    return key, value
+  end, self, nil
 end
 
 function mock.new_global()

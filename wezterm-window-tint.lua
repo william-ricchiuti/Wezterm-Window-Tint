@@ -265,10 +265,62 @@ local function pick_diverse_index(root)
   return best[hash_to_index(root, #best)]
 end
 
+-- A config reload starts a new Lua state and forgets every table above.
+-- wezterm.GLOBAL survives that (but not quitting), so the colors and the
+-- windows that show a badge are noted there. Colors are stored by hex because
+-- the palette may be edited between reloads.
+local remembered_loaded = false
+local badge_windows = {}
+
+local function load_remembered()
+  if remembered_loaded then
+    return
+  end
+  remembered_loaded = true
+  pcall(function()
+    local saved = wezterm.GLOBAL.wezterm_window_tint
+    if not saved then
+      return
+    end
+    -- pairs() on GLOBAL gives wrapped values that equal no string. Indexing
+    -- gives the string itself.
+    for root in pairs(saved.colors) do
+      local hex = saved.colors[root]
+      for index, entry in ipairs(config_opts.palette) do
+        if entry.hex == hex then
+          project_colors[root] = { name = entry.name, hex = hex, root = root, index = index }
+          if not used_indices[index] then
+            used_indices[index] = true
+            used_index_count = used_index_count + 1
+          end
+          break
+        end
+      end
+    end
+    for id in pairs(saved.badge_windows) do
+      badge_windows[id] = true
+    end
+  end)
+end
+
+local function remember()
+  local colors = {}
+  for root, color in pairs(project_colors) do
+    -- GLOBAL refuses text that is not valid UTF-8.
+    if not color.ephemeral and utf8.len(root) then
+      colors[root] = color.hex
+    end
+  end
+  pcall(function()
+    wezterm.GLOBAL.wezterm_window_tint = { colors = colors, badge_windows = badge_windows }
+  end)
+end
+
 local function assign_color(root, ephemeral)
   if not root or root == '' then
     return nil
   end
+  load_remembered()
   if project_colors[root] then
     return project_colors[root]
   end
@@ -285,8 +337,12 @@ local function assign_color(root, ephemeral)
     hex = colors[index].hex,
     root = root,
     index = index,
+    ephemeral = ephemeral,
   }
   project_colors[root] = color
+  if not ephemeral then
+    remember()
+  end
   return color
 end
 
@@ -473,6 +529,15 @@ local function apply_window_tint(window, pane, color)
       { Foreground = { Color = color.hex } },
       { Text = ' ' .. compact_root(color.root) .. ' ' },
     }))
+    if not badge_windows[id] then
+      badge_windows[id] = true
+      remember()
+    end
+  elseif badge_windows[id] then
+    -- show_badge was turned off since this window got its badge.
+    window:set_left_status('')
+    badge_windows[id] = nil
+    remember()
   end
 end
 
