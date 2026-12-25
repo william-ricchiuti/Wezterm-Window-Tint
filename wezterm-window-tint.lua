@@ -36,6 +36,9 @@ local project_roots = {}
 local used_indices = {}
 local used_index_count = 0
 local window_state = {}
+-- Goes up at each workspace switch, see apply_window_tint.
+local workspace_now = nil
+local workspace_switches = 0
 -- The user's own config table, so their colors can be kept while tinting.
 local user_config = {}
 local handlers_registered = false
@@ -494,7 +497,17 @@ local function apply_window_tint(window, pane, color)
   -- Switching workspaces shows another window, with another id, in the same
   -- frame. The overrides and badge belong to the frame, so what is there now can
   -- be the tint of the window that was shown before.
-  local from_other = tinted and shown ~= color.hex and in_palette(shown)
+  -- With more projects than colors, that tint can be the same color, so also
+  -- write everything once after each switch.
+  local ok, workspace = pcall(function()
+    return window:active_workspace()
+  end)
+  if ok and workspace ~= workspace_now then
+    workspace_now = workspace
+    workspace_switches = workspace_switches + 1
+  end
+  local from_other = (tinted and shown ~= color.hex and in_palette(shown))
+    or (state ~= nil and state.switches ~= workspace_switches)
   if state and state.signature == signature and not from_other then
     if tinted then
       state.restores = 0
@@ -564,6 +577,7 @@ local function apply_window_tint(window, pane, color)
   window_state[id] = {
     signature = signature,
     restores = restores,
+    switches = workspace_switches,
     -- Without the keys other people set, or they would be dropped next time.
     written = {
       colors = with_tint(user_colors, nil, nil, {}),

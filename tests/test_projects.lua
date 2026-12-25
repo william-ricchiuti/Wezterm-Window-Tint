@@ -218,4 +218,39 @@ return function(t)
       equal(window:tint(), second)
     end
   end)
+
+  test('switching workspaces updates the badge when two projects share a color', function()
+    local state = mock.load({ home = '/Users/will' }).apply()
+    local window, id = mock.window(0), 0
+    function window:window_id()
+      return id
+    end
+    function window:active_workspace()
+      return 'workspace ' .. id
+    end
+    -- Open projects until one repeats the first one's color.
+    state.tick(window, mock.pane('/Users/will/p1'))
+    local first, twin = window:tint(), nil
+    for i = 2, 200 do
+      state.tick(window, mock.pane('/Users/will/p' .. i))
+      if window:tint() == first then
+        twin = i
+        break
+      end
+    end
+    equal(twin ~= nil, true, 'a second project with this color')
+    id = 1
+    state.tick(window, mock.pane('/Users/will/p1'))
+    id = 2
+    state.tick(window, mock.pane('/Users/will/p' .. twin))
+    equal(badge(window), '~/p' .. twin)
+    id = 1
+    state.tick(window, mock.pane('/Users/will/p1'))
+    equal(badge(window), '~/p1')
+    local reloads = window.reloads
+    for _ = 1, 5 do
+      state.tick(window, mock.pane('/Users/will/p1'))
+    end
+    equal(window.reloads, reloads, 'no more reloads')
+  end)
 end
