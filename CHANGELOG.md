@@ -3,7 +3,7 @@
 Entries for 0.1.1 through 0.1.6 were reconstructed from git tags and commits.
 Dates are the tagged commit dates.
 
-## Unreleased
+## 0.2.0 - 2026-12-28
 
 The default look is the same: the same projects opened in the same order get the
 same colors. None of this was tried in a real WezTerm window yet.
