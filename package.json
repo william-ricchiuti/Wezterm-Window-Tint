@@ -1,6 +1,6 @@
 {
   "name": "wezterm-window-tint",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "description": "Project-aware window tinting for WezTerm.",
   "license": "MIT",
   "author": "William Ricchiuti",
